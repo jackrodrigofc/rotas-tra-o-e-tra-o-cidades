@@ -1,0 +1,87 @@
+name: Rotas & Cidades - Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Compilar fork do OpenTTD 15.3
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Obter arquivos do nosso projeto
+        uses: actions/checkout@v4
+
+      - name: Obter codigo oficial do OpenTTD 15.3
+        uses: actions/checkout@v4
+        with:
+          repository: OpenTTD/OpenTTD
+          ref: '15.3'
+          path: openttd
+          persist-credentials: false
+
+      - name: Aplicar primeira personalizacao
+        shell: pwsh
+        run: python tools/patch_intro.py openttd
+
+      - name: Preparar vcpkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkg = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$vcpkg"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao baixar vcpkg.' }
+          & (Join-Path $vcpkg 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao preparar vcpkg.' }
+
+      - name: Configurar CMake com Visual Studio 2022
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolchain = Join-Path $env:RUNNER_TEMP 'vcpkg/scripts/buildsystems/vcpkg.cmake'
+          cmake -S openttd -B build -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" '-DVCPKG_TARGET_TRIPLET=x64-windows-static'
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao configurar CMake.' }
+
+      - name: Compilar executavel Release
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw 'Falha na compilacao.' }
+
+      - name: Empacotar para Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:GITHUB_WORKSPACE 'pacote-windows'
+          cmake --install build --config Release --prefix "$dest"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao montar o pacote.' }
+          $exe = Get-ChildItem -Path $dest -Recurse -Filter openttd.exe -File | Select-Object -First 1
+          if (-not $exe) { throw 'O pacote nao contem openttd.exe.' }
+          @'
+          ROTAS & CIDADES — BUILD EXPERIMENTAL
+
+          Este executavel utiliza o motor original do OpenTTD 15.3
+          com uma primeira alteracao de identificacao no menu.
+          Novas industrias e produtos ainda nao foram implementados.
+
+          Execute openttd.exe. Se precisar de graficos livres,
+          utilize o gerenciador de conteudo do OpenTTD.
+
+          Fonte original: https://github.com/OpenTTD/OpenTTD/tree/15.3
+          Patch: https://github.com/jackrodrigofc/rotas-tra-o-e-tra-o-cidades
+          Motor: GNU GPL v2, veja licencas e creditos oficiais.
+          '@ | Set-Content -Path (Join-Path $dest 'LEIA_PRIMEIRO.txt') -Encoding utf8
+          Write-Host "Executavel: $($exe.FullName)"
+
+      - name: Disponibilizar ZIP para Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rotas-e-Cidades-Windows-x64
+          path: pacote-windows/
+          if-no-files-found: error
+          retention-days: 30
