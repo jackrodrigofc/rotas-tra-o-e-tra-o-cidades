@@ -34,8 +34,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $vcpkg = Join-Path $env:RUNNER_TEMP 'vcpkg'
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$vcpkg"
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$vcpkg"
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao baixar vcpkg.' }
+          # OpenTTD 15.3 fixa o vcpkg em um commit mais antigo.
+          # O clone sem --depth 1 preserva os commits usados pelo manifesto.
+          git -C "$vcpkg" cat-file -e "b2cb0da531c2f1f740045bfe7c4dac59f0b2b69c:versions/baseline.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline historico do vcpkg indisponivel.' }
           & (Join-Path $vcpkg 'bootstrap-vcpkg.bat') -disableMetrics
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao preparar vcpkg.' }
 
